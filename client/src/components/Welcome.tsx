@@ -17,14 +17,14 @@ const SCORES = [
 ]
 
 function Welcome() {
-  const [email, setEmail] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [loginNote, setLoginNote] = useState<string | null>(null)
 
   function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!email.trim() || !password.trim()) {
-      setLoginNote('Enter an email and password to continue.')
+    if (!identifier.trim() || !password.trim()) {
+      setLoginNote('Enter a username or email and password to continue.')
       return
     }
     setLoginNote('Sign-in will connect once auth is wired up.')
@@ -55,7 +55,7 @@ function Welcome() {
               Log in
             </a>
             <Link className="welcome-btn welcome-btn--ghost" to="/play">
-              Play Stockfish
+              Play
             </Link>
           </div>
         </div>
@@ -68,14 +68,14 @@ function Welcome() {
         </div>
         <form className="welcome-login__form" onSubmit={handleLogin}>
           <label>
-            Email
+            Username or email
             <input
-              type="email"
-              name="email"
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
+              type="text"
+              name="identifier"
+              autoComplete="username"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="username or you@example.com"
             />
           </label>
           <label>
