@@ -3,6 +3,7 @@ import { Chess, type PieceSymbol, type Square } from 'chess.js'
 import { Link } from 'react-router-dom'
 import { fetchCurrentUser } from '../authApi.ts'
 import { chooseMinimalMove } from '../engine/minimalEngine.ts'
+import { reachedMoveLimit } from '../gameRules.ts'
 import { appendMove, createGame } from '../gamesApi.ts'
 import { PIECE_GLYPH } from '../pieces.ts'
 import Chessboard from './Chessboard.tsx'
@@ -44,13 +45,15 @@ function gameFromMoves(moves: string[]) {
   return game
 }
 
-function statusMessage(game: Chess): string {
+function statusMessage(game: Chess, plyCount: number): string {
   if (game.isCheckmate()) {
     return game.turn() === 'w' ? 'Checkmate — you lose.' : 'Checkmate — you win!'
   }
   if (game.isStalemate()) return 'Draw by stalemate.'
   if (game.isThreefoldRepetition()) return 'Draw by repetition.'
   if (game.isInsufficientMaterial()) return 'Draw — insufficient material.'
+  if (game.isDrawByFiftyMoves()) return 'Draw by the fifty-move rule.'
+  if (reachedMoveLimit(plyCount)) return 'Draw — move limit reached.'
   if (game.isDraw()) return 'Draw.'
   if (game.isCheck()) {
     return game.turn() === 'w' ? 'Your turn — you are in check.' : 'Engine thinking… (check)'
@@ -81,7 +84,7 @@ function Play() {
   }
 
   const game = useMemo(() => gameFromMoves(moves), [moves])
-  const over = game.isGameOver()
+  const over = game.isGameOver() || reachedMoveLimit(moves.length)
   const thinking = !over && game.turn() === 'b'
   const playerToMove = game.turn() === 'w' && !over
   const lastMove = useMemo(() => {
@@ -170,7 +173,7 @@ function Play() {
 
   useEffect(() => {
     const position = gameFromMoves(moves)
-    if (position.isGameOver() || position.turn() !== 'b') return
+    if (position.isGameOver() || reachedMoveLimit(moves.length) || position.turn() !== 'b') return
 
     const timer = window.setTimeout(() => {
       const choice = chooseMinimalMove(position)
@@ -207,10 +210,10 @@ function Play() {
         <h1>Play</h1>
         <p>
           {signedIn
-            ? 'You are White. The engine replies with a legal move, and each move is saved to your history.'
+            ? 'You are White. The engine plays for checkmate. After 50 moves each, an unfinished game is a draw.'
             : signedIn === false
-              ? 'You are White. Sign in to save this game and replay it move by move.'
-              : 'You are White. The engine replies with a legal move from the current position.'}
+              ? 'You are White. Sign in to save this game. After 50 moves each, an unfinished game is a draw.'
+              : 'You are White. The engine plays for checkmate. After 50 moves each, an unfinished game is a draw.'}
         </p>
         {saveNote && (
           <p className="play-save-note" role="alert">
@@ -233,7 +236,7 @@ function Play() {
 
         <aside className="play-side">
           <p className="play-status" aria-live="polite">
-            {statusMessage(game)}
+            {statusMessage(game, moves.length)}
           </p>
 
           <section className="play-captures" aria-labelledby="captures-heading">

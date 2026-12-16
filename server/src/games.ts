@@ -1,6 +1,7 @@
 import { Chess, type Square } from "chess.js";
 import type { PoolClient } from "pg";
 import { pool } from "./db.js";
+import { reachedMoveLimit } from "./gameRules.js";
 
 export type GameStatus = "active" | "win" | "loss" | "draw";
 export type PlayedBy = "user" | "bot";
@@ -174,10 +175,10 @@ export async function getGame(
   return detailFrom(game, await movesForGame(gameId));
 }
 
-function outcome(chess: Chess): GameStatus {
-  if (!chess.isGameOver()) return "active";
+function outcome(chess: Chess, plyCount: number): GameStatus {
   if (chess.isCheckmate()) return chess.turn() === "w" ? "loss" : "win";
-  return "draw";
+  if (chess.isDraw() || reachedMoveLimit(plyCount)) return "draw";
+  return "active";
 }
 
 export async function appendMove(
@@ -212,6 +213,11 @@ export async function appendMove(
     }
 
     const moves = await movesForGame(gameId, client);
+    if (reachedMoveLimit(moves.length)) {
+      await client.query("ROLLBACK");
+      return { ok: false, status: 409, message: "This game is already finished." };
+    }
+
     const chess = new Chess();
     for (const move of moves) {
       const replayed = chess.move({
@@ -254,7 +260,7 @@ export async function appendMove(
       ],
     );
 
-    const status = outcome(chess);
+    const status = outcome(chess, moves.length + 1);
     if (status !== "active") {
       await client.query(
         "UPDATE games SET status = $1, finished_at = $2 WHERE id = $3",
