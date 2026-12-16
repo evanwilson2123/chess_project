@@ -5,7 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
-import { database } from "./db.js";
+import { pool } from "./db.js";
 
 const SESSION_COOKIE = "chess_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -46,13 +46,13 @@ function derivePasswordHash(password: string, salt: Buffer): Promise<Buffer> {
   });
 }
 
-function findUser(username: string): UserRow | undefined {
-  return database
-    .prepare(
-      `SELECT id, username, username_normalized, password_salt, password_hash
-       FROM users WHERE username_normalized = ?`,
-    )
-    .get(username.trim().toLowerCase()) as UserRow | undefined;
+async function findUser(username: string): Promise<UserRow | undefined> {
+  const result = await pool.query<UserRow>(
+    `SELECT id, username, username_normalized, password_salt, password_hash
+     FROM users WHERE username_normalized = $1`,
+    [username.trim().toLowerCase()],
+  );
+  return result.rows[0];
 }
 
 export async function registerUser(
@@ -61,32 +61,34 @@ export async function registerUser(
 ): Promise<AuthUser | null> {
   const salt = randomBytes(16);
   const passwordHash = await derivePasswordHash(password, salt);
-  const result = database
-    .prepare(
-      `INSERT OR IGNORE INTO users
-       (username, username_normalized, password_salt, password_hash, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    )
-    .run(
+  const result = await pool.query<{ id: number; username: string }>(
+    `INSERT INTO users
+     (username, username_normalized, password_salt, password_hash, created_at)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (username_normalized) DO NOTHING
+     RETURNING id, username`,
+    [
       username,
       username.toLowerCase(),
       salt.toString("hex"),
       passwordHash.toString("hex"),
       Date.now(),
-    );
+    ],
+  );
 
-  if (result.changes === 0) {
+  const user = result.rows[0];
+  if (!user) {
     return null;
   }
 
-  return { id: Number(result.lastInsertRowid), username };
+  return { id: Number(user.id), username: user.username };
 }
 
 export async function verifyUserCredentials(
   username: string,
   password: string,
 ): Promise<AuthUser | null> {
-  const user = findUser(username);
+  const user = await findUser(username);
   const salt = user ? Buffer.from(user.password_salt, "hex") : Buffer.alloc(16);
   const passwordHash = await derivePasswordHash(password, salt);
   const expectedHash = user
@@ -125,78 +127,77 @@ function setSessionCookie(res: Response, token: string, maxAge: number): void {
   );
 }
 
-function deleteSession(req: Request): void {
+async function deleteSession(req: Request): Promise<void> {
   const token = sessionTokenFromRequest(req);
   if (token) {
-    database
-      .prepare("DELETE FROM sessions WHERE token_hash = ?")
-      .run(hashSessionToken(token));
+    await pool.query("DELETE FROM sessions WHERE token_hash = $1", [
+      hashSessionToken(token),
+    ]);
   }
 }
 
-export function createSession(
+export async function createSession(
   userId: number,
   req: Request,
   res: Response,
-): void {
-  deleteSession(req);
+): Promise<void> {
+  await deleteSession(req);
 
   const token = randomBytes(32).toString("base64url");
   const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
 
-  database
-    .prepare("DELETE FROM sessions WHERE expires_at <= ?")
-    .run(Date.now());
-  database
-    .prepare(
-      "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-    )
-    .run(hashSessionToken(token), userId, expiresAt);
+  await pool.query("DELETE FROM sessions WHERE expires_at <= $1", [Date.now()]);
+  await pool.query(
+    "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
+    [hashSessionToken(token), userId, expiresAt],
+  );
 
   setSessionCookie(res, token, SESSION_TTL_SECONDS);
 }
 
-export function endSession(req: Request, res: Response): void {
-  deleteSession(req);
+export async function endSession(req: Request, res: Response): Promise<void> {
+  await deleteSession(req);
   setSessionCookie(res, "", 0);
 }
 
-function getSessionUser(req: Request): AuthUser | null {
+async function getSessionUser(req: Request): Promise<AuthUser | null> {
   const token = sessionTokenFromRequest(req);
   if (!token) {
     return null;
   }
 
-  const user = database
-    .prepare(
-      `SELECT users.id, users.username
-       FROM sessions
-       JOIN users ON users.id = sessions.user_id
-       WHERE sessions.token_hash = ? AND sessions.expires_at > ?`,
-    )
-    .get(hashSessionToken(token), Date.now()) as
-    | { id: number; username: string }
-    | undefined;
+  const result = await pool.query<{ id: number; username: string }>(
+    `SELECT users.id, users.username
+     FROM sessions
+     JOIN users ON users.id = sessions.user_id
+     WHERE sessions.token_hash = $1 AND sessions.expires_at > $2`,
+    [hashSessionToken(token), Date.now()],
+  );
+  const user = result.rows[0];
 
   return user ? { id: Number(user.id), username: user.username } : null;
 }
 
-export const authMiddleware = (
+export const authMiddleware = async (
   req: Request,
   res: Response,
   next: NextFunction,
-): void => {
-  const user = getSessionUser(req);
-  if (!user) {
-    res.status(401).json({
-      error: "Unauthorized",
-      message: "Sign in to access this resource.",
-    });
-    return;
-  }
+): Promise<void> => {
+  try {
+    const user = await getSessionUser(req);
+    if (!user) {
+      res.status(401).json({
+        error: "Unauthorized",
+        message: "Sign in to access this resource.",
+      });
+      return;
+    }
 
-  (req as AuthenticatedRequest).auth = user;
-  next();
+    (req as AuthenticatedRequest).auth = user;
+    next();
+  } catch (error) {
+    next(error);
+  }
 };
 
 export { authMiddleware as authenticate, authMiddleware as requireAuth };

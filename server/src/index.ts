@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
 import authRouter from "./authRoutes.js";
+import { ensureSchema } from "./db.js";
 import gameRouter from "./gameRoutes.js";
 
 const app = express();
@@ -44,6 +45,8 @@ if (clientReady) {
     res.sendFile(clientIndex);
   });
 }
+
+await ensureSchema();
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Server listening on http://localhost:${PORT}`);

@@ -1,34 +1,32 @@
-PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   username TEXT NOT NULL,
   username_normalized TEXT NOT NULL UNIQUE,
   password_salt TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL
+  expires_at BIGINT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS sessions_expires_at ON sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS games (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status TEXT NOT NULL CHECK (status IN ('active', 'win', 'loss', 'draw')),
-  created_at INTEGER NOT NULL,
-  finished_at INTEGER
+  created_at BIGINT NOT NULL,
+  finished_at BIGINT
 );
 
 CREATE INDEX IF NOT EXISTS games_user_created ON games(user_id, created_at);
 
 CREATE TABLE IF NOT EXISTS moves (
-  id INTEGER PRIMARY KEY,
+  id SERIAL PRIMARY KEY,
   game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
   ply INTEGER NOT NULL,
   played_by TEXT NOT NULL CHECK (played_by IN ('user', 'bot')),
@@ -37,6 +35,6 @@ CREATE TABLE IF NOT EXISTS moves (
   from_square TEXT NOT NULL,
   to_square TEXT NOT NULL,
   promotion TEXT,
-  created_at INTEGER NOT NULL,
+  created_at BIGINT NOT NULL,
   UNIQUE (game_id, ply)
 );

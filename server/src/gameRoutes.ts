@@ -14,22 +14,22 @@ function readGameId(value: string | string[] | undefined): number | null {
   return Number.isSafeInteger(id) ? id : null;
 }
 
-router.post("/", authMiddleware, (req, res) => {
-  const game = createGame(userId(req));
+router.post("/", authMiddleware, async (req, res) => {
+  const game = await createGame(userId(req));
   res.status(201).json({ game });
 });
 
-router.get("/", authMiddleware, (req, res) => {
-  res.json({ games: listGames(userId(req)) });
+router.get("/", authMiddleware, async (req, res) => {
+  res.json({ games: await listGames(userId(req)) });
 });
 
-router.get("/:id", authMiddleware, (req, res) => {
+router.get("/:id", authMiddleware, async (req, res) => {
   const id = readGameId(req.params.id);
   if (id === null) {
     res.status(400).json({ error: "Bad Request", message: "That game id is not valid." });
     return;
   }
-  const game = getGame(userId(req), id);
+  const game = await getGame(userId(req), id);
   if (!game) {
     res.status(404).json({ error: "Not Found", message: "That game was not found." });
     return;
@@ -37,7 +37,7 @@ router.get("/:id", authMiddleware, (req, res) => {
   res.json({ game });
 });
 
-router.post("/:id/moves", authMiddleware, (req, res) => {
+router.post("/:id/moves", authMiddleware, async (req, res) => {
   const id = readGameId(req.params.id);
   if (id === null) {
     res.status(400).json({ error: "Bad Request", message: "That game id is not valid." });
@@ -65,7 +65,7 @@ router.post("/:id/moves", authMiddleware, (req, res) => {
   }
 
   try {
-    const result = appendMove(userId(req), id, body.from, body.to, promotion);
+    const result = await appendMove(userId(req), id, body.from, body.to, promotion);
     if ("ok" in result) {
       res.status(result.status).json({ error: "Request failed", message: result.message });
       return;

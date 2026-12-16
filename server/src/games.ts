@@ -1,5 +1,6 @@
 import { Chess, type Square } from "chess.js";
-import { database } from "./db.js";
+import type { PoolClient } from "pg";
+import { pool } from "./db.js";
 
 export type GameStatus = "active" | "win" | "loss" | "draw";
 export type PlayedBy = "user" | "bot";
@@ -84,23 +85,29 @@ function previewFrom(moves: GameMove[]): string {
   return parts.join(" ");
 }
 
-function movesForGame(gameId: number): GameMove[] {
-  const rows = database
-    .prepare(
-      `SELECT game_id, ply, played_by, color, san, from_square, to_square, promotion
-       FROM moves WHERE game_id = ? ORDER BY ply`,
-    )
-    .all(gameId) as MoveRow[];
-  return rows.map(toMove);
+async function movesForGame(
+  gameId: number,
+  client: PoolClient | typeof pool = pool,
+): Promise<GameMove[]> {
+  const result = await client.query<MoveRow>(
+    `SELECT game_id, ply, played_by, color, san, from_square, to_square, promotion
+     FROM moves WHERE game_id = $1 ORDER BY ply`,
+    [gameId],
+  );
+  return result.rows.map(toMove);
 }
 
-function getOwnedGame(userId: number, gameId: number): GameRow | undefined {
-  return database
-    .prepare(
-      `SELECT id, user_id, status, created_at, finished_at
-       FROM games WHERE id = ? AND user_id = ?`,
-    )
-    .get(gameId, userId) as GameRow | undefined;
+async function getOwnedGame(
+  userId: number,
+  gameId: number,
+  client: PoolClient | typeof pool = pool,
+): Promise<GameRow | undefined> {
+  const result = await client.query<GameRow>(
+    `SELECT id, user_id, status, created_at, finished_at
+     FROM games WHERE id = $1 AND user_id = $2`,
+    [gameId, userId],
+  );
+  return result.rows[0];
 }
 
 function detailFrom(row: GameRow, moves: GameMove[]): GameDetail {
@@ -113,16 +120,20 @@ function detailFrom(row: GameRow, moves: GameMove[]): GameDetail {
   };
 }
 
-export function createGame(userId: number): GameDetail {
+export async function createGame(userId: number): Promise<GameDetail> {
   const now = Date.now();
-  const result = database
-    .prepare(
-      `INSERT INTO games (user_id, status, created_at, finished_at)
-       VALUES (?, 'active', ?, NULL)`,
-    )
-    .run(userId, now);
+  const result = await pool.query<{ id: number }>(
+    `INSERT INTO games (user_id, status, created_at, finished_at)
+     VALUES ($1, 'active', $2, NULL)
+     RETURNING id`,
+    [userId, now],
+  );
+  const id = result.rows[0]?.id;
+  if (id === undefined) {
+    throw new Error("Could not create that game.");
+  }
   return {
-    id: Number(result.lastInsertRowid),
+    id: Number(id),
     status: "active",
     createdAt: now,
     finishedAt: null,
@@ -130,33 +141,37 @@ export function createGame(userId: number): GameDetail {
   };
 }
 
-export function listGames(userId: number): GameSummary[] {
-  const games = database
-    .prepare(
-      `SELECT id, user_id, status, created_at, finished_at
-       FROM games
-       WHERE user_id = ? AND status != 'active'
-       ORDER BY created_at DESC, id DESC`,
-    )
-    .all(userId) as GameRow[];
+export async function listGames(userId: number): Promise<GameSummary[]> {
+  const result = await pool.query<GameRow>(
+    `SELECT id, user_id, status, created_at, finished_at
+     FROM games
+     WHERE user_id = $1 AND status != 'active'
+     ORDER BY created_at DESC, id DESC`,
+    [userId],
+  );
 
-  return games.map((game) => {
-    const moves = movesForGame(Number(game.id));
-    return {
+  const summaries: GameSummary[] = [];
+  for (const game of result.rows) {
+    const moves = await movesForGame(Number(game.id));
+    summaries.push({
       id: Number(game.id),
       status: game.status,
       createdAt: Number(game.created_at),
       finishedAt: game.finished_at === null ? null : Number(game.finished_at),
       moveCount: moves.length,
       preview: previewFrom(moves),
-    };
-  });
+    });
+  }
+  return summaries;
 }
 
-export function getGame(userId: number, gameId: number): GameDetail | null {
-  const game = getOwnedGame(userId, gameId);
+export async function getGame(
+  userId: number,
+  gameId: number,
+): Promise<GameDetail | null> {
+  const game = await getOwnedGame(userId, gameId);
   if (!game || game.status === "active") return null;
-  return detailFrom(game, movesForGame(gameId));
+  return detailFrom(game, await movesForGame(gameId));
 }
 
 function outcome(chess: Chess): GameStatus {
@@ -165,13 +180,13 @@ function outcome(chess: Chess): GameStatus {
   return "draw";
 }
 
-export function appendMove(
+export async function appendMove(
   userId: number,
   gameId: number,
   from: string,
   to: string,
   promotion: string | undefined,
-): GameDetail | AppendFailure {
+): Promise<GameDetail | AppendFailure> {
   if (!SQUARE.test(from) || !SQUARE.test(to)) {
     return { ok: false, status: 400, message: "That move is not on the board." };
   }
@@ -183,19 +198,20 @@ export function appendMove(
     };
   }
 
-  database.exec("BEGIN IMMEDIATE");
+  const client = await pool.connect();
   try {
-    const game = getOwnedGame(userId, gameId);
+    await client.query("BEGIN");
+    const game = await getOwnedGame(userId, gameId, client);
     if (!game) {
-      database.exec("ROLLBACK");
+      await client.query("ROLLBACK");
       return { ok: false, status: 404, message: "That game was not found." };
     }
     if (game.status !== "active") {
-      database.exec("ROLLBACK");
+      await client.query("ROLLBACK");
       return { ok: false, status: 409, message: "This game is already finished." };
     }
 
-    const moves = movesForGame(gameId);
+    const moves = await movesForGame(gameId, client);
     const chess = new Chess();
     for (const move of moves) {
       const replayed = chess.move({
@@ -204,7 +220,7 @@ export function appendMove(
         promotion: move.promotion ?? undefined,
       });
       if (!replayed) {
-        database.exec("ROLLBACK");
+        await client.query("ROLLBACK");
         return { ok: false, status: 409, message: "This game could not be replayed." };
       }
     }
@@ -216,18 +232,16 @@ export function appendMove(
       promotion,
     });
     if (!applied) {
-      database.exec("ROLLBACK");
+      await client.query("ROLLBACK");
       return { ok: false, status: 400, message: "That move is not legal in this position." };
     }
 
     const now = Date.now();
-    database
-      .prepare(
-        `INSERT INTO moves
-         (game_id, ply, played_by, color, san, from_square, to_square, promotion, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+    await client.query(
+      `INSERT INTO moves
+       (game_id, ply, played_by, color, san, from_square, to_square, promotion, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
         gameId,
         moves.length + 1,
         playedBy,
@@ -237,21 +251,25 @@ export function appendMove(
         applied.to,
         applied.promotion ?? null,
         now,
-      );
+      ],
+    );
 
     const status = outcome(chess);
     if (status !== "active") {
-      database
-        .prepare("UPDATE games SET status = ?, finished_at = ? WHERE id = ?")
-        .run(status, now, gameId);
+      await client.query(
+        "UPDATE games SET status = $1, finished_at = $2 WHERE id = $3",
+        [status, now, gameId],
+      );
       game.status = status;
       game.finished_at = now;
     }
 
-    database.exec("COMMIT");
-    return detailFrom(game, movesForGame(gameId));
+    await client.query("COMMIT");
+    return detailFrom(game, await movesForGame(gameId));
   } catch (error) {
-    database.exec("ROLLBACK");
+    await client.query("ROLLBACK");
     throw error;
+  } finally {
+    client.release();
   }
 }

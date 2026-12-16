@@ -59,7 +59,7 @@ router.post("/register", async (req, res) => {
     return;
   }
 
-  createSession(user.id, req, res);
+  await createSession(user.id, req, res);
   res.status(201).json({ user });
 });
 
@@ -82,12 +82,12 @@ router.post("/login", async (req, res) => {
     return;
   }
 
-  createSession(user.id, req, res);
+  await createSession(user.id, req, res);
   res.json({ user });
 });
 
-router.post("/logout", (req, res) => {
-  endSession(req, res);
+router.post("/logout", async (req, res) => {
+  await endSession(req, res);
   res.status(204).end();
 });
 
