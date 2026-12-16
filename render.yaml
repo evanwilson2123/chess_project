@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: chess-project
+    runtime: node
+    plan: starter
+    buildCommand: npm install --include=dev && npm install --prefix client --include=dev && npm install --prefix server --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: CHESS_DB_PATH
+        value: /var/data/chess.sqlite
+    disk:
+      name: chess-data
+      mountPath: /var/data
+      sizeGB: 1

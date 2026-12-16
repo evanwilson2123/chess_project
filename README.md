@@ -39,4 +39,13 @@ npm run dev:server
 
 ```bash
 npm run build
+npm start
 ```
+
+The production server serves the built client and the API together.
+
+## Render
+
+The repo includes `render.yaml`. Create a Blueprint from that file, or create a Web Service with the same build and start commands.
+
+The service needs Node 22.13 or newer. SQLite is stored at `CHESS_DB_PATH`. On Render that path is `/var/data/chess.sqlite`, on a persistent disk mounted at `/var/data`. Persistent disks require a paid web service.
