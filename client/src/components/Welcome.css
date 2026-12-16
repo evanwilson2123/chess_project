@@ -237,6 +237,63 @@
   color: var(--brass-deep);
 }
 
+.welcome-login__note--error {
+  color: #8a3b2c;
+}
+
+.welcome-session {
+  margin: 0;
+  font-weight: 600;
+  color: var(--forest);
+}
+
+.welcome-auth__switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 5px;
+  background: rgba(19, 35, 28, 0.06);
+}
+
+.welcome-auth__switch button {
+  min-height: 2.2rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.welcome-auth__switch button[aria-selected='true'] {
+  background: #fff;
+  color: var(--forest);
+  box-shadow: 0 1px 2px rgba(19, 35, 28, 0.08);
+}
+
+.welcome-account__name {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 2rem;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.welcome-account__meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.welcome-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+  transform: none;
+}
+
 .welcome-history {
   list-style: none;
   margin: 0;
@@ -288,8 +345,14 @@
   color: #8a3b2c;
 }
 
-.welcome-history__result--draw {
+.welcome-history__result--draw,
+.welcome-history__result--active {
   color: var(--brass-deep);
+}
+
+.welcome-history__empty {
+  margin: 0;
+  color: var(--muted);
 }
 
 .welcome-history__moves {

@@ -1,6 +1,5 @@
 import type { Chess, Move } from 'chess.js'
 
-/** Pick a legal move from the current position. Prefers captures, else random. */
 export function chooseMinimalMove(game: Chess): Move | null {
   const moves = game.moves({ verbose: true })
   if (moves.length === 0) return null

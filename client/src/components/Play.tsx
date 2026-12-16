@@ -1,16 +1,23 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Chess, type Color, type PieceSymbol, type Square } from 'chess.js'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Chess, type PieceSymbol, type Square } from 'chess.js'
 import { Link } from 'react-router-dom'
-import { chooseMinimalMove } from '../engine/minimalEngine'
+import { fetchCurrentUser } from '../authApi.ts'
+import { chooseMinimalMove } from '../engine/minimalEngine.ts'
+import { appendMove, createGame } from '../gamesApi.ts'
+import { PIECE_GLYPH } from '../pieces.ts'
+import Chessboard from './Chessboard.tsx'
 import './Play.css'
 
-const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const
-const RANKS = [8, 7, 6, 5, 4, 3, 2, 1] as const
 const CAPTURE_ORDER: PieceSymbol[] = ['q', 'r', 'b', 'n', 'p']
 
-const PIECE_GLYPH: Record<Color, Record<PieceSymbol, string>> = {
-  w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
-  b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' },
+type SavedMove = {
+  from: Square
+  to: Square
+  promotion?: string
+}
+
+type GameSlot = {
+  id: number | null
 }
 
 function capturedPieces(game: Chess) {
@@ -18,19 +25,16 @@ function capturedPieces(game: Chess) {
 
   for (const move of game.history({ verbose: true })) {
     if (!move.captured) continue
-    // Captured piece belonged to the opponent of the side that moved.
-    const owner: Color = move.color === 'w' ? 'b' : 'w'
+    const owner = move.color === 'w' ? 'b' : 'w'
     taken[owner].push(move.captured)
   }
 
   const sortCaptures = (pieces: PieceSymbol[]) =>
-    [...pieces].sort(
-      (a, b) => CAPTURE_ORDER.indexOf(a) - CAPTURE_ORDER.indexOf(b),
-    )
+    [...pieces].sort((a, b) => CAPTURE_ORDER.indexOf(a) - CAPTURE_ORDER.indexOf(b))
 
   return {
-    byWhite: sortCaptures(taken.b), // black pieces white captured
-    byBlack: sortCaptures(taken.w), // white pieces black captured
+    byWhite: sortCaptures(taken.b),
+    byBlack: sortCaptures(taken.w),
   }
 }
 
@@ -58,9 +62,25 @@ function Play() {
   const [moves, setMoves] = useState<string[]>([])
   const [selected, setSelected] = useState<Square | null>(null)
   const [targets, setTargets] = useState<Square[]>([])
+  const [signedIn, setSignedIn] = useState<boolean | null>(null)
+  const [saveNote, setSaveNote] = useState<string | null>(null)
+  const slotRef = useRef<GameSlot>({ id: null })
+  const saveQueue = useRef(Promise.resolve())
+  const sessionPromise = useRef<Promise<boolean> | null>(null)
+
+  if (sessionPromise.current === null) {
+    sessionPromise.current = fetchCurrentUser()
+      .then((user) => {
+        setSignedIn(user !== null)
+        return user !== null
+      })
+      .catch(() => {
+        setSignedIn(false)
+        return false
+      })
+  }
 
   const game = useMemo(() => gameFromMoves(moves), [moves])
-  const board = game.board()
   const over = game.isGameOver()
   const thinking = !over && game.turn() === 'b'
   const playerToMove = game.turn() === 'w' && !over
@@ -76,9 +96,31 @@ function Play() {
     setTargets([])
   }
 
+  function rememberMove(move: SavedMove) {
+    const slot = slotRef.current
+    const session = sessionPromise.current
+    if (!session) return
+    saveQueue.current = saveQueue.current.then(async () => {
+      try {
+        const shouldSave = await session
+        if (!shouldSave) return
+        if (slot.id === null) {
+          const created = await createGame()
+          slot.id = created.id
+        }
+        await appendMove(slot.id, move)
+        setSaveNote(null)
+      } catch (error: unknown) {
+        setSaveNote(error instanceof Error ? error.message : 'Could not save that move.')
+      }
+    })
+  }
+
   function resetGame() {
     clearSelection()
     setMoves([])
+    setSaveNote(null)
+    slotRef.current = { id: null }
   }
 
   function playMove(from: Square, to: Square, promotion?: string) {
@@ -91,6 +133,11 @@ function Play() {
     if (!result) return false
     clearSelection()
     setMoves(next.history())
+    rememberMove({
+      from: result.from,
+      to: result.to,
+      promotion: result.promotion,
+    })
     return true
   }
 
@@ -98,9 +145,7 @@ function Play() {
     if (!playerToMove) return
 
     if (selected) {
-      const legal = game
-        .moves({ square: selected, verbose: true })
-        .find((move) => move.to === square)
+      const legal = game.moves({ square: selected, verbose: true }).find((move) => move.to === square)
 
       if (legal) {
         playMove(selected, square, legal.promotion ? 'q' : undefined)
@@ -130,13 +175,19 @@ function Play() {
     const timer = window.setTimeout(() => {
       const choice = chooseMinimalMove(position)
       if (!choice) return
-      position.move({
+      const result = position.move({
         from: choice.from,
         to: choice.to,
         promotion: choice.promotion ?? undefined,
       })
+      if (!result) return
       clearSelection()
       setMoves(position.history())
+      rememberMove({
+        from: result.from,
+        to: result.to,
+        promotion: result.promotion,
+      })
     }, 350)
 
     return () => window.clearTimeout(timer)
@@ -145,60 +196,39 @@ function Play() {
   return (
     <div className="play-page">
       <header className="play-header">
-        <Link className="play-back" to="/">
-          Chess Project
-        </Link>
+        <div className="play-header__links">
+          <Link className="play-back" to="/">
+            Chess Project
+          </Link>
+          <Link className="play-back" to="/history">
+            History
+          </Link>
+        </div>
         <h1>Play</h1>
-        <p>You are White. The engine replies with a legal move from the current position.</p>
+        <p>
+          {signedIn
+            ? 'You are White. The engine replies with a legal move, and each move is saved to your history.'
+            : signedIn === false
+              ? 'You are White. Sign in to save this game and replay it move by move.'
+              : 'You are White. The engine replies with a legal move from the current position.'}
+        </p>
+        {saveNote && (
+          <p className="play-save-note" role="alert">
+            {saveNote}
+          </p>
+        )}
       </header>
 
       <div className="play-layout">
         <div className="play-board-wrap">
-          <div className="play-board" role="grid" aria-label="Chess board">
-            {RANKS.map((rank) =>
-              FILES.map((file, fileIndex) => {
-                const square = `${file}${rank}` as Square
-                const piece = board[8 - rank]?.[fileIndex]
-                const dark = (fileIndex + rank) % 2 === 0
-                const isSelected = selected === square
-                const isTarget = targets.includes(square)
-                const occupiedTarget = isTarget && Boolean(piece)
-                const isLastMove =
-                  lastMove !== null && (square === lastMove.from || square === lastMove.to)
-
-                return (
-                  <button
-                    key={square}
-                    type="button"
-                    className={[
-                      'play-square',
-                      dark ? 'play-square--dark' : 'play-square--light',
-                      isSelected ? 'play-square--selected' : '',
-                      isTarget ? 'play-square--target' : '',
-                      occupiedTarget ? 'play-square--capture' : '',
-                      isLastMove ? 'play-square--last' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    aria-label={square}
-                    onClick={() => selectSquare(square)}
-                    disabled={over || thinking}
-                  >
-                    {piece && (
-                      <span className={`play-piece play-piece--${piece.color}`} aria-hidden="true">
-                        {PIECE_GLYPH[piece.color][piece.type]}
-                      </span>
-                    )}
-                    {isTarget && !piece && <span className="play-dot" aria-hidden="true" />}
-                    <span className="play-coord" aria-hidden="true">
-                      {fileIndex === 0 ? rank : ''}
-                      {rank === 1 ? file : ''}
-                    </span>
-                  </button>
-                )
-              }),
-            )}
-          </div>
+          <Chessboard
+            game={game}
+            selected={selected}
+            targets={targets}
+            lastMove={lastMove}
+            disabled={over || thinking}
+            onSquareClick={selectSquare}
+          />
         </div>
 
         <aside className="play-side">

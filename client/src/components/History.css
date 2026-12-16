@@ -1,0 +1,102 @@
+.history-page {
+  display: grid;
+  align-content: start;
+  gap: 1.25rem;
+}
+
+.history-empty {
+  width: min(1040px, 100%);
+  margin: 0 auto;
+  color: var(--muted);
+}
+
+.history-empty a,
+.play-save-note a {
+  color: var(--forest);
+  font-weight: 600;
+}
+
+.history-list {
+  width: min(1040px, 100%);
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+  display: grid;
+}
+
+.history-row {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.95rem 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+
+.history-row:hover {
+  padding-left: 0.35rem;
+}
+
+.history-row__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-weight: 600;
+}
+
+.history-row__result--win {
+  color: var(--forest);
+}
+
+.history-row__result--loss {
+  color: #8a3b2c;
+}
+
+.history-row__result--draw,
+.history-row__result--active {
+  color: #7a5a2a;
+}
+
+.history-row__moves {
+  font-family: ui-monospace, 'Cascadia Code', monospace;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+
+.history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.history-controls__btn {
+  min-height: 2.4rem;
+  padding: 0.45rem 0.8rem;
+}
+
+.history-controls__btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.history-ply {
+  margin: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-move {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.history-move--current {
+  color: var(--forest);
+  font-weight: 700;
+}
