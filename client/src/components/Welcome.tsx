@@ -137,7 +137,7 @@ function Welcome() {
 
         <div className="welcome-hero__copy">
           <p className="welcome-brand">Chess Project</p>
-          <h1>Train against Stockfish. Relive every move.</h1>
+          <h1>Train against A Chess Engine. Relive every move.</h1>
           <p className="welcome-lede">
             Log in, challenge the engine, scrub through your games, and climb the board against other players.
           </p>
