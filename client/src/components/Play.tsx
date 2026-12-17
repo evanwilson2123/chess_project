@@ -82,8 +82,9 @@ function Play() {
         return false
       })
   }
-
+  // uses cached moves to render the game state
   const game = useMemo(() => gameFromMoves(moves), [moves])
+  // checks if the game is over or if the move limit has been reached
   const over = game.isGameOver() || reachedMoveLimit(moves.length)
   const thinking = !over && game.turn() === 'b'
   const playerToMove = game.turn() === 'w' && !over

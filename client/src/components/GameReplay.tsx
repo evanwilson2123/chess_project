@@ -47,6 +47,7 @@ function GameReplay() {
   }, [gameId])
 
   const moves = game?.moves ?? []
+  // uses cached moves to render the game state
   const position = useMemo(() => positionAt(moves, ply), [moves, ply])
   const current = ply > 0 ? moves[ply - 1] : null
   const lastMove = current ? { from: current.from as Square, to: current.to as Square } : null
